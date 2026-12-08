@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 
+import { forkBaseVersion } from '@/features/system-update/releases'
 import { SystemUpdateAction } from '@/features/system-update/system-update-action'
 import { useStatus } from '@/hooks/use-status'
 import { formatTimestamp } from '@/lib/format'
@@ -35,7 +36,11 @@ export function UpdateCheckerSection(props: UpdateCheckerSectionProps) {
   const uptime = props.startTime
     ? formatTimestamp(props.startTime)
     : t('Unknown')
-  const version = status?.version || props.currentVersion || t('Unknown')
+  const rawVersion = status?.version || props.currentVersion
+  const baseVersion = forkBaseVersion(rawVersion)
+  const version = baseVersion
+    ? t('Built on {{version}}', { version: baseVersion })
+    : rawVersion || t('Unknown')
 
   return (
     <SettingsSection title={t('System maintenance')}>

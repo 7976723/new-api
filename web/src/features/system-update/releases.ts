@@ -113,3 +113,11 @@ export function selectLatestRelease(payload: unknown): SystemRelease | null {
 export function getSystemReleaseUrl(release: SystemRelease): string {
   return `https://github.com/QuantumNous/new-api/releases/tag/${encodeURIComponent(release.tag_name)}`
 }
+
+// A fork build's VERSION is "<upstream tag>+fork.<sha>"; this returns the upstream tag.
+export function forkBaseVersion(
+  value: string | null | undefined
+): string | null {
+  const match = value?.trim().match(/^(.+)\+fork\.[0-9a-f]+$/)
+  return match ? match[1] : null
+}

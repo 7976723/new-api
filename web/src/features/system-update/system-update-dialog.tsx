@@ -26,7 +26,11 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatTimestampToDate } from '@/lib/format'
 
-import { getSystemReleaseUrl, parseSystemVersion } from './releases'
+import {
+  forkBaseVersion,
+  getSystemReleaseUrl,
+  parseSystemVersion,
+} from './releases'
 import {
   getUpdateErrorMessage,
   type useSystemUpdate,
@@ -127,7 +131,11 @@ export function SystemUpdateDialog(props: SystemUpdateDialogProps) {
         <div className='min-w-0'>
           <dt className='text-muted-foreground'>{t('Current version')}</dt>
           <dd className='font-medium break-all'>
-            {update.currentVersion || t('Unknown version')}
+            {forkBaseVersion(update.currentVersion)
+              ? t('Built on {{version}}', {
+                  version: forkBaseVersion(update.currentVersion),
+                })
+              : update.currentVersion || t('Unknown version')}
           </dd>
         </div>
         <div className='min-w-0'>

@@ -115,6 +115,12 @@ const LazyFlowCharts = lazy(() =>
   }))
 )
 
+const LazyChannelAccountsCharts = lazy(() =>
+  import('./components/channel-accounts/channel-accounts-charts').then((m) => ({
+    default: m.ChannelAccountsCharts,
+  }))
+)
+
 function LogStatCardsFallback() {
   return (
     <div className='overflow-hidden rounded-lg border'>
@@ -194,6 +200,9 @@ const SECTION_META: Record<DashboardSectionId, { titleKey: string }> = {
   users: {
     titleKey: 'User Analytics',
   },
+  'channel-accounts': {
+    titleKey: 'Channel Account Usage',
+  },
 }
 
 export function Dashboard() {
@@ -222,6 +231,7 @@ export function Dashboard() {
     }
   )
   const [flowSensitiveVisible, setFlowSensitiveVisible] = useState(true)
+  const [channelAccountRangeDays, setChannelAccountRangeDays] = useState(7)
 
   const handleFilterChange = useCallback((filters: DashboardFilters) => {
     setModelFilters(filters)
@@ -412,6 +422,16 @@ export function Dashboard() {
                 <LazyFlowCharts
                   filters={modelFilters}
                   sensitiveVisible={flowSensitiveVisible}
+                />
+              </Suspense>
+            </FadeIn>
+          )}
+          {activeSection === 'channel-accounts' && (
+            <FadeIn>
+              <Suspense fallback={<ModelChartsFallback />}>
+                <LazyChannelAccountsCharts
+                  selectedRangeDays={channelAccountRangeDays}
+                  onSelectedRangeDaysChange={setChannelAccountRangeDays}
                 />
               </Suspense>
             </FadeIn>

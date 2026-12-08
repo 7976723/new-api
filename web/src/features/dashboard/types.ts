@@ -213,6 +213,38 @@ export interface UserChartsFilters {
 }
 
 // ============================================================================
+// Channel Account Usage Types
+// ============================================================================
+
+export interface ChannelAccountQuotaWindow {
+  name: string
+  used: number
+  remaining: number
+  resets_at?: string
+  unlimited?: boolean
+}
+
+export interface ChannelAccountUsageAccount {
+  provider: string
+  account: string
+  plan?: string
+  windows: ChannelAccountQuotaWindow[]
+  calls: number
+  errors: number
+}
+
+export interface ChannelAccountUsageProviderGroup {
+  provider: string
+  accounts: ChannelAccountUsageAccount[]
+}
+
+export interface ChannelAccountUsageChannel {
+  name: string
+  providers: ChannelAccountUsageProviderGroup[]
+  error?: string
+}
+
+// ============================================================================
 // API Info Types
 // ============================================================================
 

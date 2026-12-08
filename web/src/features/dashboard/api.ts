@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { api } from '@/lib/api'
 
 import type {
+  ChannelAccountUsageChannel,
   FlowQuotaDataItem,
   QuotaDataItem,
   UptimeGroupResult,
@@ -81,6 +82,17 @@ export async function getFlowQuotaDates(
     data?: FlowQuotaDataItem[]
     message?: string
   }>(endpoint, { params })
+  return res.data
+}
+
+// Get per-channel, per-account consumption, sourced directly from each
+// configured magpie instance's read-only usage API.
+export async function getChannelAccountUsage(params: { period: string }) {
+  const res = await api.get<{
+    success: boolean
+    data: ChannelAccountUsageChannel[]
+    message?: string
+  }>('/api/data/channel-accounts', { params })
   return res.data
 }
 
