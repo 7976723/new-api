@@ -113,6 +113,37 @@ describe('ChannelAccountsCharts pool status', () => {
     ).toBeInTheDocument()
   })
 
+  it('counts the unusable accounts by reason, one reason per account', async () => {
+    serve([
+      account('a***a@x.test', 0, 100),
+      account('b***b@x.test', 100, 18),
+      account('c***c@x.test', 56, 29, { cap_percent: 60 }),
+    ])
+
+    expect(
+      await screen.findByText(
+        'All 3 accounts are unusable: 1 with the 5-hour window used up · 1 with the 7-day window used up · 1 held by their own cap'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('says how many more are unusable while some account can still serve, and hides the line when none is blocked', async () => {
+    serve([account('a***a@x.test', 100, 100), account('b***b@x.test', 30, 20)])
+
+    expect(
+      await screen.findByText(
+        '1 more unusable: 1 with the 7-day window used up'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('shows no unusable line when every account can serve', async () => {
+    serve([account('a***a@x.test', 30, 20)])
+
+    expect(await screen.findByText('1 / 1')).toBeInTheDocument()
+    expect(screen.queryByText(/unusable/)).not.toBeInTheDocument()
+  })
+
   it('counts only usable accounts and raises no alert while one can still serve', async () => {
     serve([
       account('a***a@x.test', 0, 100),

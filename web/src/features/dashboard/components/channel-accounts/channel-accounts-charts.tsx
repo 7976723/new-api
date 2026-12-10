@@ -626,6 +626,39 @@ export function ChannelAccountsCharts(props: ChannelAccountsChartsProps) {
   const totalErrors = rows.reduce((s, r) => s + r.errors, 0)
   const known = rows.filter((r) => r.status.state !== 'unknown')
   const usableRows = known.filter((r) => r.status.state === 'usable')
+  const blockedCounts = { fiveHour: 0, weekly: 0, cap: 0 }
+  for (const row of known) {
+    if (row.status.state !== 'blocked') continue
+    const kind = row.status.block.kind
+    if (kind === 'five_hour_full') blockedCounts.fiveHour += 1
+    else if (kind === 'weekly_full') blockedCounts.weekly += 1
+    else blockedCounts.cap += 1
+  }
+  const blockedTotal = known.length - usableRows.length
+  const blockedReasons = [
+    blockedCounts.fiveHour > 0 &&
+      t('{{count}} with the 5-hour window used up', {
+        count: blockedCounts.fiveHour,
+      }),
+    blockedCounts.weekly > 0 &&
+      t('{{count}} with the 7-day window used up', {
+        count: blockedCounts.weekly,
+      }),
+    blockedCounts.cap > 0 &&
+      t('{{count}} held by their own cap', { count: blockedCounts.cap }),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const blockedSummary =
+    usableRows.length === 0
+      ? t('All {{count}} accounts are unusable: {{reasons}}', {
+          count: blockedTotal,
+          reasons: blockedReasons,
+        })
+      : t('{{count}} more unusable: {{reasons}}', {
+          count: blockedTotal,
+          reasons: blockedReasons,
+        })
   const earliestBack = known
     .flatMap((r) =>
       r.status.state === 'blocked' && r.status.block.resetsAt
@@ -714,6 +747,9 @@ export function ChannelAccountsCharts(props: ChannelAccountsChartsProps) {
           loading={isLoading}
         />
       </div>
+      {!isLoading && blockedTotal > 0 && (
+        <p className='text-muted-foreground text-sm'>{blockedSummary}</p>
+      )}
 
       <div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-4'>
         <div className='bg-card rounded-xl border p-3 sm:p-4'>
