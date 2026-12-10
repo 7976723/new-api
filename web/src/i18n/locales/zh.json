@@ -7850,7 +7850,7 @@
     "Quota read {{time}} ago": "额度读数是 {{time}} 前的",
     "No usable account": "没有可用账号",
     "Average 7-day remaining of all {{total}} accounts": "全部 {{total}} 个号 7 天剩余的平均",
-    "Counting only accounts usable now: {{usable}} / {{total}}": "只算现在能用的号：{{usable}} / {{total}}",
+    "{{usable}} usable accounts hold {{percent}}% of the quota of all {{total}} accounts": "{{usable}} 个能用的号，剩余额度占全部 {{total}} 个号的 {{percent}}%",
     "All {{count}} accounts are unusable: {{reasons}}": "{{count}} 个号都用不了：{{reasons}}",
     "{{count}} more unusable: {{reasons}}": "另有 {{count}} 个号用不了：{{reasons}}",
     "{{count}} with the 5-hour window used up": "{{count}} 个 5 小时用满",

@@ -105,7 +105,9 @@ describe('ChannelAccountsCharts pool status', () => {
 
     expect(await within(fiveHour).findByText('0% left')).toBeInTheDocument()
     expect(
-      within(fiveHour).getByText('Counting only accounts usable now: 0 / 3')
+      within(fiveHour).getByText(
+        '0 usable accounts hold 0% of the quota of all 3 accounts'
+      )
     ).toBeInTheDocument()
     expect(within(sevenDay).getByText('51% left')).toBeInTheDocument()
     expect(
@@ -142,6 +144,27 @@ describe('ChannelAccountsCharts pool status', () => {
 
     expect(await screen.findByText('1 / 1')).toBeInTheDocument()
     expect(screen.queryByText(/unusable/)).not.toBeInTheDocument()
+  })
+
+  it("measures the 5-hour gauge as the usable accounts' remaining quota over all accounts", async () => {
+    serve([
+      account('u1***@x.test', 30, 20),
+      account('u2***@x.test', 20, 20),
+      account('u3***@x.test', 10, 20),
+      ...Array.from({ length: 7 }, (_, i) =>
+        account(`b${i}***@x.test`, 100, 10)
+      ),
+    ])
+
+    const fiveHour = (await screen.findByText('Pool 5-hour quota remaining'))
+      .parentElement as HTMLElement
+
+    expect(await within(fiveHour).findByText('24% left')).toBeInTheDocument()
+    expect(
+      within(fiveHour).getByText(
+        '3 usable accounts hold 24% of the quota of all 10 accounts'
+      )
+    ).toBeInTheDocument()
   })
 
   it('counts only usable accounts and raises no alert while one can still serve', async () => {

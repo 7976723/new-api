@@ -7850,7 +7850,7 @@
     "Quota read {{time}} ago": "Quota read {{time}} ago",
     "No usable account": "No usable account",
     "Average 7-day remaining of all {{total}} accounts": "Average 7-day remaining of all {{total}} accounts",
-    "Counting only accounts usable now: {{usable}} / {{total}}": "Counting only accounts usable now: {{usable}} / {{total}}",
+    "{{usable}} usable accounts hold {{percent}}% of the quota of all {{total}} accounts": "{{usable}} usable accounts hold {{percent}}% of the quota of all {{total}} accounts",
     "All {{count}} accounts are unusable: {{reasons}}": "All {{count}} accounts are unusable: {{reasons}}",
     "{{count}} more unusable: {{reasons}}": "{{count}} more unusable: {{reasons}}",
     "{{count}} with the 5-hour window used up": "{{count}} with the 5-hour window used up",

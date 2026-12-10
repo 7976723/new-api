@@ -237,17 +237,19 @@ function sortValue(row: AccountRow, key: SortKey): number | null {
 
 function poolRemaining(
   rows: AccountRow[],
-  pick: (row: AccountRow) => ChannelAccountQuotaWindow | undefined
+  pick: (row: AccountRow) => ChannelAccountQuotaWindow | undefined,
+  total?: number
 ): number | null {
   const windows = rows
     .map(pick)
     .filter((w): w is ChannelAccountQuotaWindow => w !== undefined)
-  if (windows.length === 0) return null
+  const divisor = total ?? windows.length
+  if (divisor === 0) return null
   const sum = windows.reduce(
     (s, w) => s + (w.unlimited ? 100 : Math.max(0, Math.min(100, w.remaining))),
     0
   )
-  return sum / windows.length
+  return sum / divisor
 }
 
 function remainingToneClass(remaining: number): string {
@@ -279,10 +281,14 @@ function PoolGauge(props: {
     ? t('Average 7-day remaining of all {{total}} accounts', {
         total: props.total,
       })
-    : t('Counting only accounts usable now: {{usable}} / {{total}}', {
-        usable: props.usable,
-        total: props.total,
-      })
+    : t(
+        '{{usable}} usable accounts hold {{percent}}% of the quota of all {{total}} accounts',
+        {
+          usable: props.usable,
+          total: props.total,
+          percent: Math.round(value),
+        }
+      )
 
   return (
     <div className='bg-card flex flex-col items-center rounded-xl border p-4'>
@@ -729,11 +735,7 @@ export function ChannelAccountsCharts(props: ChannelAccountsChartsProps) {
       <div className='grid gap-3 sm:grid-cols-2'>
         <PoolGauge
           title={t('Pool 5-hour quota remaining')}
-          remaining={
-            known.length > 0 && usableRows.length === 0
-              ? 0
-              : poolRemaining(usableRows, (r) => r.fiveHour)
-          }
+          remaining={poolRemaining(usableRows, (r) => r.fiveHour, known.length)}
           usable={usableRows.length}
           total={known.length}
           loading={isLoading}
