@@ -269,11 +269,20 @@ function PoolGauge(props: {
   remaining: number | null
   usable: number
   total: number
+  allAccounts?: boolean
   loading: boolean
 }) {
   const { t } = useTranslation()
   const value = props.remaining ?? 0
   const offset = GAUGE_ARC * (1 - value / 100)
+  const note = props.allAccounts
+    ? t('Average 7-day remaining of all {{total}} accounts', {
+        total: props.total,
+      })
+    : t('Counting only accounts usable now: {{usable}} / {{total}}', {
+        usable: props.usable,
+        total: props.total,
+      })
 
   return (
     <div className='bg-card flex flex-col items-center rounded-xl border p-4'>
@@ -313,18 +322,7 @@ function PoolGauge(props: {
                 ? '—'
                 : t('{{percent}}% left', { percent: Math.round(value) })}
             </span>
-            {props.total > 0 && props.usable === 0 ? (
-              <span className='text-destructive text-xs font-medium'>
-                {t('No usable account')}
-              </span>
-            ) : (
-              <span className='text-muted-foreground text-xs'>
-                {t('Average of the {{usable}}/{{total}} usable accounts', {
-                  usable: props.usable,
-                  total: props.total,
-                })}
-              </span>
-            )}
+            <span className='text-muted-foreground text-xs'>{note}</span>
           </div>
         </div>
       )}
@@ -698,16 +696,21 @@ export function ChannelAccountsCharts(props: ChannelAccountsChartsProps) {
       <div className='grid gap-3 sm:grid-cols-2'>
         <PoolGauge
           title={t('Pool 5-hour quota remaining')}
-          remaining={poolRemaining(usableRows, (r) => r.fiveHour)}
+          remaining={
+            known.length > 0 && usableRows.length === 0
+              ? 0
+              : poolRemaining(usableRows, (r) => r.fiveHour)
+          }
           usable={usableRows.length}
           total={known.length}
           loading={isLoading}
         />
         <PoolGauge
           title={t('Pool 7-day quota remaining')}
-          remaining={poolRemaining(usableRows, (r) => r.weekly)}
+          remaining={poolRemaining(known, (r) => r.weekly)}
           usable={usableRows.length}
           total={known.length}
+          allAccounts
           loading={isLoading}
         />
       </div>

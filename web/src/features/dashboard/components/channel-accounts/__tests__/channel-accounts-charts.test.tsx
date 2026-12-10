@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
@@ -89,6 +89,28 @@ describe('ChannelAccountsCharts pool status', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('0 / 3')).toBeInTheDocument()
     expect(screen.getAllByText('No usable account').length).toBeGreaterThan(0)
+  })
+
+  it('shows 0% on the 5-hour gauge but the 7-day remainder on the 7-day gauge when no account is usable', async () => {
+    serve([
+      account('a***a@x.test', 0, 100),
+      account('b***b@x.test', 100, 18),
+      account('c***c@x.test', 56, 29, { cap_percent: 60 }),
+    ])
+
+    const fiveHour = (await screen.findByText('Pool 5-hour quota remaining'))
+      .parentElement as HTMLElement
+    const sevenDay = screen.getByText('Pool 7-day quota remaining')
+      .parentElement as HTMLElement
+
+    expect(await within(fiveHour).findByText('0% left')).toBeInTheDocument()
+    expect(
+      within(fiveHour).getByText('Counting only accounts usable now: 0 / 3')
+    ).toBeInTheDocument()
+    expect(within(sevenDay).getByText('51% left')).toBeInTheDocument()
+    expect(
+      within(sevenDay).getByText('Average 7-day remaining of all 3 accounts')
+    ).toBeInTheDocument()
   })
 
   it('counts only usable accounts and raises no alert while one can still serve', async () => {

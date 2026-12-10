@@ -7849,6 +7849,8 @@
     "Held near its {{cap}}% cap ({{used}}% used)": "接近自设上限 {{cap}}%（已用 {{used}}%），会被拦",
     "Quota read {{time}} ago": "额度读数是 {{time}} 前的",
     "No usable account": "没有可用账号",
+    "Average 7-day remaining of all {{total}} accounts": "全部 {{total}} 个号 7 天剩余的平均",
+    "Counting only accounts usable now: {{usable}} / {{total}}": "只算现在能用的号：{{usable}} / {{total}}",
     "Average of the {{usable}}/{{total}} usable accounts": "{{usable}}/{{total}} 个可用账号的平均",
     "{{usable}}/{{total}} accounts usable": "{{usable}}/{{total}} 个号可用",
     "No account can take requests now": "现在没有任何账号能接请求",

@@ -7849,6 +7849,8 @@
     "Held near its {{cap}}% cap ({{used}}% used)": "Held near its {{cap}}% cap ({{used}}% used)",
     "Quota read {{time}} ago": "Quota read {{time}} ago",
     "No usable account": "No usable account",
+    "Average 7-day remaining of all {{total}} accounts": "Average 7-day remaining of all {{total}} accounts",
+    "Counting only accounts usable now: {{usable}} / {{total}}": "Counting only accounts usable now: {{usable}} / {{total}}",
     "Average of the {{usable}}/{{total}} usable accounts": "Average of the {{usable}}/{{total}} usable accounts",
     "{{usable}}/{{total}} accounts usable": "{{usable}}/{{total}} accounts usable",
     "No account can take requests now": "No account can take requests now",
