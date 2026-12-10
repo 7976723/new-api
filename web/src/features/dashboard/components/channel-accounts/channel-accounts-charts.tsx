@@ -328,9 +328,13 @@ function PoolGauge(props: {
                 ? '—'
                 : t('{{percent}}% left', { percent: Math.round(value) })}
             </span>
-            <span className='text-muted-foreground text-xs'>{note}</span>
           </div>
         </div>
+      )}
+      {!props.loading && (
+        <span className='text-muted-foreground mt-2 text-center text-xs'>
+          {note}
+        </span>
       )}
     </div>
   )
