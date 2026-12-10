@@ -12,6 +12,11 @@ type MagpieChannelInstance struct {
 	Name    string `json:"name"`
 	BaseURL string `json:"base_url"`
 	ReadKey string `json:"read_key,omitempty"`
+	// AccountCaps maps an account's user name (the part before "@") to the
+	// usage cap in percent set on it in magpie. magpie's read APIs do not
+	// tell the cap, so it is configured here by hand and kept equal to
+	// magpie's providers.json accountCaps.
+	AccountCaps map[string]int `json:"account_caps,omitempty"`
 }
 
 var ChannelAccountsMagpieInstances = make([]MagpieChannelInstance, 0)

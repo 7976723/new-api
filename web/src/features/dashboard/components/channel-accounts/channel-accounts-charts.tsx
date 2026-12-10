@@ -49,6 +49,14 @@ import {
 } from '@/components/ui/tooltip'
 import { getChannelAccountUsage } from '@/features/dashboard/api'
 import { TIME_RANGE_PRESETS } from '@/features/dashboard/constants'
+import {
+  FIVE_HOUR_WINDOW,
+  STALE_READ_MS,
+  WEEKLY_WINDOW,
+  formatDurationShort,
+  getAccountStatus,
+  type AccountStatus,
+} from '@/features/dashboard/lib/channel-account-status'
 import type {
   ChannelAccountQuotaWindow,
   ChannelAccountUsageAccount,
@@ -61,8 +69,6 @@ import { ResetCalendarCard } from './reset-calendar'
 
 const QUOTA_WARNING_USED = 60
 const QUOTA_CRITICAL_USED = 85
-const FIVE_HOUR_WINDOW = '5 hours'
-const WEEKLY_WINDOW = '7 days'
 
 type SortKey = 'calls' | 'fiveHour' | 'weekly'
 
@@ -71,6 +77,7 @@ interface AccountRow extends ChannelAccountUsageAccount {
   displayName: string
   fiveHour?: ChannelAccountQuotaWindow
   weekly?: ChannelAccountQuotaWindow
+  status: AccountStatus
 }
 
 function windowUsed(w?: ChannelAccountQuotaWindow): number | null {
@@ -86,22 +93,17 @@ function usedToneClass(used: number): string {
 }
 
 function formatResetIn(resetsAt: string, now: number): string {
-  const ms = new Date(resetsAt).getTime() - now
-  if (!Number.isFinite(ms) || ms <= 0) return '0m'
-  const totalMinutes = Math.floor(ms / 60_000)
-  const days = Math.floor(totalMinutes / 1440)
-  const hours = Math.floor((totalMinutes % 1440) / 60)
-  const minutes = totalMinutes % 60
-  if (days > 0) return `${days}d ${hours}h`
-  if (hours > 0) return `${hours}h ${minutes}m`
-  return `${minutes}m`
+  return formatDurationShort(new Date(resetsAt).getTime() - now)
 }
 
 function formatCalls(value: number): string {
   return value >= 10_000 ? formatCompactNumber(value) : value.toLocaleString()
 }
 
-function QuotaCell(props: { window?: ChannelAccountQuotaWindow }) {
+function QuotaCell(props: {
+  window?: ChannelAccountQuotaWindow
+  blocked?: boolean
+}) {
   const { t } = useTranslation()
   if (!props.window) {
     return <span className='text-muted-foreground text-xs'>—</span>
@@ -110,7 +112,12 @@ function QuotaCell(props: { window?: ChannelAccountQuotaWindow }) {
   const resetsAt = props.window.resets_at
 
   return (
-    <div className='flex min-w-36 flex-col gap-1'>
+    <div
+      className={cn(
+        'flex min-w-36 flex-col gap-1',
+        props.blocked && 'opacity-50'
+      )}
+    >
       <div className='flex items-center gap-2'>
         <div className='bg-muted h-2 flex-1 overflow-hidden rounded-full'>
           <div
@@ -182,6 +189,46 @@ function SortableHead(props: {
   )
 }
 
+function AccountStatusNote(props: { row: AccountRow; now: number }) {
+  const { t } = useTranslation()
+  const status = props.row.status
+  const readAt = new Date(props.row.read_at ?? '').getTime()
+  const stale = Number.isFinite(readAt) && props.now - readAt > STALE_READ_MS
+  let reason: string | null = null
+  if (status.state === 'blocked') {
+    const block = status.block
+    const time = block.resetsAt ? formatResetIn(block.resetsAt, props.now) : '—'
+    if (block.kind === 'weekly_full') {
+      reason = t('Blocked: 7-day limit reached, resets in {{time}}', { time })
+    } else if (block.kind === 'five_hour_full') {
+      reason = t('Blocked: 5-hour limit reached, resets in {{time}}', { time })
+    } else if (block.kind === 'cap_reached') {
+      reason = t('Blocked: at its {{cap}}% cap ({{used}}% used)', {
+        cap: block.cap,
+        used: Math.round(block.used),
+      })
+    } else if (block.kind === 'cap_near') {
+      reason = t('Held near its {{cap}}% cap ({{used}}% used)', {
+        cap: block.cap,
+        used: Math.round(block.used),
+      })
+    }
+  }
+  if (!reason && !stale) return null
+  return (
+    <div className='pl-6 text-[11px] leading-tight'>
+      {reason && <div className='text-destructive'>{reason}</div>}
+      {stale && (
+        <div className='text-warning'>
+          {t('Quota read {{time}} ago', {
+            time: formatDurationShort(props.now - readAt),
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function sortValue(row: AccountRow, key: SortKey): number | null {
   if (key === 'calls') return row.calls
   const used = windowUsed(key === 'fiveHour' ? row.fiveHour : row.weekly)
@@ -220,7 +267,8 @@ const GAUGE_ARC = Math.PI * GAUGE_RADIUS
 function PoolGauge(props: {
   title: string
   remaining: number | null
-  accounts: number
+  usable: number
+  total: number
   loading: boolean
 }) {
   const { t } = useTranslation()
@@ -265,9 +313,18 @@ function PoolGauge(props: {
                 ? '—'
                 : t('{{percent}}% left', { percent: Math.round(value) })}
             </span>
-            <span className='text-muted-foreground text-xs'>
-              {t('Remaining · {{count}} accounts', { count: props.accounts })}
-            </span>
+            {props.total > 0 && props.usable === 0 ? (
+              <span className='text-destructive text-xs font-medium'>
+                {t('No usable account')}
+              </span>
+            ) : (
+              <span className='text-muted-foreground text-xs'>
+                {t('Average of the {{usable}}/{{total}} usable accounts', {
+                  usable: props.usable,
+                  total: props.total,
+                })}
+              </span>
+            )}
           </div>
         </div>
       )}
@@ -275,10 +332,25 @@ function PoolGauge(props: {
   )
 }
 
-function PoolQuotaCell(props: { remaining: number | null; accounts: number }) {
+function PoolQuotaCell(props: {
+  remaining: number | null
+  usable: number
+  total: number
+}) {
   const { t } = useTranslation()
   if (props.remaining === null) {
-    return <span className='text-muted-foreground text-xs'>—</span>
+    return (
+      <span
+        className={cn(
+          'text-xs',
+          props.total > 0
+            ? 'text-destructive font-medium'
+            : 'text-muted-foreground'
+        )}
+      >
+        {props.total > 0 ? t('No usable account') : '—'}
+      </span>
+    )
   }
   return (
     <div className='flex min-w-36 flex-col gap-1'>
@@ -297,7 +369,10 @@ function PoolQuotaCell(props: { remaining: number | null; accounts: number }) {
         </span>
       </div>
       <span className='text-muted-foreground text-[11px]'>
-        {t('Average of {{count}} accounts', { count: props.accounts })}
+        {t('Average of the {{usable}}/{{total}} usable accounts', {
+          usable: props.usable,
+          total: props.total,
+        })}
       </span>
     </div>
   )
@@ -313,6 +388,8 @@ function ChannelGroupRow(props: {
   const calls = props.rows.reduce((s, r) => s + r.calls, 0)
   const errors = props.rows.reduce((s, r) => s + r.errors, 0)
   const providers = [...new Set(props.rows.map((r) => r.provider))].join(' / ')
+  const known = props.rows.filter((r) => r.status.state !== 'unknown')
+  const usable = known.filter((r) => r.status.state === 'usable')
   return (
     <TableRow
       className='bg-muted/40 hover:bg-muted/60 cursor-pointer select-none'
@@ -330,7 +407,10 @@ function ChannelGroupRow(props: {
           <span className='text-sm font-semibold'>{props.channel}</span>
         </div>
         <div className='text-muted-foreground pl-6 text-xs'>
-          {t('{{count}} accounts', { count: props.rows.length })}
+          {t('{{usable}}/{{total}} accounts usable', {
+            usable: usable.length,
+            total: known.length,
+          })}
         </div>
       </TableCell>
       <TableCell className='text-muted-foreground text-xs'>
@@ -346,21 +426,27 @@ function ChannelGroupRow(props: {
       </TableCell>
       <TableCell>
         <PoolQuotaCell
-          remaining={poolRemaining(props.rows, (r) => r.fiveHour)}
-          accounts={props.rows.filter((r) => r.fiveHour).length}
+          remaining={poolRemaining(usable, (r) => r.fiveHour)}
+          usable={usable.length}
+          total={known.length}
         />
       </TableCell>
       <TableCell>
         <PoolQuotaCell
-          remaining={poolRemaining(props.rows, (r) => r.weekly)}
-          accounts={props.rows.filter((r) => r.weekly).length}
+          remaining={poolRemaining(usable, (r) => r.weekly)}
+          usable={usable.length}
+          total={known.length}
         />
       </TableCell>
     </TableRow>
   )
 }
 
-function AccountsTable(props: { rows: AccountRow[]; isLoading: boolean }) {
+function AccountsTable(props: {
+  rows: AccountRow[]
+  isLoading: boolean
+  now: number
+}) {
   const { t } = useTranslation()
   const [sortKey, setSortKey] = useState<SortKey>('calls')
   const [sortDir, setSortDir] = useState<SortDir>('desc')
@@ -467,6 +553,7 @@ function AccountsTable(props: { rows: AccountRow[]; isLoading: boolean }) {
                   <div className='truncate pl-6 text-sm font-medium'>
                     {row.displayName}
                   </div>
+                  <AccountStatusNote row={row} now={props.now} />
                 </TableCell>
                 <TableCell className='text-muted-foreground text-xs'>
                   {row.provider}
@@ -480,10 +567,16 @@ function AccountsTable(props: { rows: AccountRow[]; isLoading: boolean }) {
                   )}
                 </TableCell>
                 <TableCell>
-                  <QuotaCell window={row.fiveHour} />
+                  <QuotaCell
+                    window={row.fiveHour}
+                    blocked={row.status.state === 'blocked'}
+                  />
                 </TableCell>
                 <TableCell>
-                  <QuotaCell window={row.weekly} />
+                  <QuotaCell
+                    window={row.weekly}
+                    blocked={row.status.state === 'blocked'}
+                  />
                 </TableCell>
               </TableRow>
             )),
@@ -524,14 +617,25 @@ export function ChannelAccountsCharts(props: ChannelAccountsChartsProps) {
             displayName: account.account,
             fiveHour: account.windows?.find((w) => w.name === FIVE_HOUR_WINDOW),
             weekly: account.windows?.find((w) => w.name === WEEKLY_WINDOW),
+            status: getAccountStatus(account, dataUpdatedAt),
           }))
         })
       ),
-    [channels]
+    [channels, dataUpdatedAt]
   )
 
   const totalCalls = rows.reduce((s, r) => s + r.calls, 0)
   const totalErrors = rows.reduce((s, r) => s + r.errors, 0)
+  const known = rows.filter((r) => r.status.state !== 'unknown')
+  const usableRows = known.filter((r) => r.status.state === 'usable')
+  const earliestBack = known
+    .flatMap((r) =>
+      r.status.state === 'blocked' && r.status.block.resetsAt
+        ? [new Date(r.status.block.resetsAt).getTime()]
+        : []
+    )
+    .filter((ms) => ms > dataUpdatedAt)
+    .sort((a, b) => a - b)[0]
   const tightCount = rows.filter((r) =>
     [windowUsed(r.fiveHour), windowUsed(r.weekly)].some(
       (used) => used !== null && used >= QUOTA_CRITICAL_USED
@@ -578,17 +682,32 @@ export function ChannelAccountsCharts(props: ChannelAccountsChartsProps) {
           { ok: 100 - QUOTA_WARNING_USED, low: 100 - QUOTA_CRITICAL_USED }
         )}
       </p>
+      {!isLoading && known.length > 0 && usableRows.length === 0 && (
+        <Alert variant='destructive'>
+          <AlertTriangle />
+          <AlertTitle>{t('No account can take requests now')}</AlertTitle>
+          {earliestBack !== undefined && (
+            <AlertDescription>
+              {t('The first one is back in {{time}}', {
+                time: formatDurationShort(earliestBack - dataUpdatedAt),
+              })}
+            </AlertDescription>
+          )}
+        </Alert>
+      )}
       <div className='grid gap-3 sm:grid-cols-2'>
         <PoolGauge
           title={t('Pool 5-hour quota remaining')}
-          remaining={poolRemaining(rows, (r) => r.fiveHour)}
-          accounts={rows.filter((r) => r.fiveHour).length}
+          remaining={poolRemaining(usableRows, (r) => r.fiveHour)}
+          usable={usableRows.length}
+          total={known.length}
           loading={isLoading}
         />
         <PoolGauge
           title={t('Pool 7-day quota remaining')}
-          remaining={poolRemaining(rows, (r) => r.weekly)}
-          accounts={rows.filter((r) => r.weekly).length}
+          remaining={poolRemaining(usableRows, (r) => r.weekly)}
+          usable={usableRows.length}
+          total={known.length}
           loading={isLoading}
         />
       </div>
@@ -606,11 +725,16 @@ export function ChannelAccountsCharts(props: ChannelAccountsChartsProps) {
         </div>
         <div className='bg-card rounded-xl border p-3 sm:p-4'>
           <StatCard
-            title={t('Accounts in pool')}
-            value={rows.length}
+            title={t('Usable accounts')}
+            value={`${usableRows.length} / ${known.length}`}
             description={t('Across all channels')}
             icon={Users}
             tone='accent-3'
+            iconTone={
+              known.length > 0 && usableRows.length === 0
+                ? 'destructive'
+                : undefined
+            }
             loading={isLoading}
           />
         </div>
@@ -646,7 +770,7 @@ export function ChannelAccountsCharts(props: ChannelAccountsChartsProps) {
         </Alert>
       ))}
 
-      <AccountsTable rows={rows} isLoading={isLoading} />
+      <AccountsTable rows={rows} isLoading={isLoading} now={dataUpdatedAt} />
     </div>
   )
 }

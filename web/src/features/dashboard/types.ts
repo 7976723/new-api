@@ -228,6 +228,8 @@ export interface ChannelAccountUsageAccount {
   provider: string
   account: string
   plan?: string
+  cap_percent?: number
+  read_at?: string
   windows: ChannelAccountQuotaWindow[]
   calls: number
   errors: number

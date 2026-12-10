@@ -36,12 +36,17 @@ type ChannelAccountQuotaWindow struct {
 // ChannelAccountUsageAccount is one provider+account row inside a channel,
 // shaped from magpie's /v1/magpie/usage accounts[] entries.
 type ChannelAccountUsageAccount struct {
-	Provider string                      `json:"provider"`
-	Account  string                      `json:"account"`
-	Plan     string                      `json:"plan,omitempty"`
-	Calls    int64                       `json:"calls"`
-	Errors   int64                       `json:"errors"`
-	Windows  []ChannelAccountQuotaWindow `json:"windows"`
+	Provider string `json:"provider"`
+	Account  string `json:"account"`
+	Plan     string `json:"plan,omitempty"`
+	// CapPercent is the usage cap set on the account in magpie, as configured
+	// in the instance's account_caps; 0 means none is known.
+	CapPercent int `json:"cap_percent,omitempty"`
+	// ReadAt is when magpie last read the account's quota from its vendor.
+	ReadAt  string                      `json:"read_at,omitempty"`
+	Calls   int64                       `json:"calls"`
+	Errors  int64                       `json:"errors"`
+	Windows []ChannelAccountQuotaWindow `json:"windows"`
 }
 
 // ChannelAccountUsageProviderGroup groups a channel's accounts by provider.
@@ -73,6 +78,7 @@ type magpieQuotasResponse struct {
 		Kind     string `json:"kind"`
 		Plan     string `json:"plan"`
 		User     string `json:"user"`
+		ReadAt   string `json:"readAt"`
 		Windows  []struct {
 			Name      string  `json:"name"`
 			Used      float64 `json:"used"`
@@ -143,6 +149,7 @@ func fetchChannelAccountUsage(ctx context.Context, client *http.Client, instance
 		}
 		r := row(accountKey{q.Provider, q.User})
 		r.Plan = q.Plan
+		r.ReadAt = q.ReadAt
 		for _, w := range q.Windows {
 			r.Windows = append(r.Windows, ChannelAccountQuotaWindow{
 				Name:      w.Name,
@@ -161,6 +168,9 @@ func fetchChannelAccountUsage(ctx context.Context, client *http.Client, instance
 			providerOrder = append(providerOrder, k.provider)
 		}
 		r := *rows[k]
+		address, _, _ := strings.Cut(r.Account, " ")
+		user, _, _ := strings.Cut(address, "@")
+		r.CapPercent = instance.AccountCaps[user]
 		r.Account = maskAccount(r.Account, r.Plan)
 		byProvider[k.provider] = append(byProvider[k.provider], r)
 	}

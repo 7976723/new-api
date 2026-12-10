@@ -103,6 +103,7 @@ func TestFetchChannelAccountUsage_MergesQuotaWindows(t *testing.T) {
 		case "/v1/magpie/quotas":
 			_, _ = w.Write([]byte(`{"data": [
 				{"provider": "codex", "kind": "subscription", "plan": "team", "user": "a@example.com · Team",
+				 "readAt": "2026-12-09T01:00:00+08:00",
 				 "windows": [{"name": "5 hours", "used": 30, "remaining": 70, "resetsAt": "2026-12-09T02:00:00+08:00"},
 				             {"name": "7 days", "used": 10, "remaining": 90, "resetsAt": "2026-12-11T08:00:00+08:00"}]},
 				{"provider": "claude", "kind": "subscription", "plan": "max", "user": "idle@example.com",
@@ -115,7 +116,8 @@ func TestFetchChannelAccountUsage_MergesQuotaWindows(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	result := fetchChannelAccountUsage(context.Background(), &http.Client{}, setting.MagpieChannelInstance{Name: "m", BaseURL: srv.URL}, "last:168h")
+	instance := setting.MagpieChannelInstance{Name: "m", BaseURL: srv.URL, AccountCaps: map[string]int{"a": 60}}
+	result := fetchChannelAccountUsage(context.Background(), &http.Client{}, instance, "last:168h")
 
 	require.Empty(t, result.Error)
 	require.Len(t, result.Providers, 2)
@@ -123,6 +125,8 @@ func TestFetchChannelAccountUsage_MergesQuotaWindows(t *testing.T) {
 	idle := result.Providers[0].Accounts[0]
 	assert.Equal(t, int64(0), idle.Calls)
 	require.Len(t, idle.Windows, 1)
+	assert.Zero(t, idle.CapPercent)
+	assert.Empty(t, idle.ReadAt)
 
 	codex := result.Providers[1].Accounts[0]
 	assert.Equal(t, int64(4), codex.Calls)
@@ -131,6 +135,8 @@ func TestFetchChannelAccountUsage_MergesQuotaWindows(t *testing.T) {
 	assert.Equal(t, "5 hours", codex.Windows[0].Name)
 	assert.Equal(t, float64(70), codex.Windows[0].Remaining)
 	assert.Equal(t, "2026-12-11T08:00:00+08:00", codex.Windows[1].ResetsAt)
+	assert.Equal(t, 60, codex.CapPercent)
+	assert.Equal(t, "2026-12-09T01:00:00+08:00", codex.ReadAt)
 }
 
 func TestFetchChannelAccountUsage_ResponseCarriesNoAccountEmail(t *testing.T) {
