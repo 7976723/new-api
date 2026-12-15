@@ -27,26 +27,31 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { formatDurationShort } from '@/features/dashboard/lib/channel-account-status'
 import { toIntlLocale } from '@/i18n/languages'
 import { cn } from '@/lib/utils'
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+// A reading older than this may no longer describe the account.
+const STALE_READ_MS = 60 * 60 * 1000
 
 export interface ResetCalendarAccount {
   name: string
+  // The next 7-day reset, from the account's quota card.
   resetsAt?: string
+  // When that quota card was read.
+  readAt?: string
+  // Past 7-day resets, from magpie's quota history.
+  history?: { at: string; readAt?: string }[]
 }
 
 interface ResetEvent {
   name: string
   at: Date
+  occurred: boolean
+  readAt?: Date
 }
 
 type View = 'calendar' | 'week'
-
-function startOfDay(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate())
-}
 
 // Monday-first weekday index, 0..6.
 function weekdayIndex(d: Date): number {
@@ -57,14 +62,56 @@ function sameDay(a: Date, b: Date): boolean {
   return a.toDateString() === b.toDateString()
 }
 
+function readAge(event: ResetEvent, now: number): number | null {
+  if (!event.readAt) return null
+  return now - event.readAt.getTime()
+}
+
+function EventLine(props: { event: ResetEvent; locale?: string; now: number }) {
+  const { t } = useTranslation()
+  const age = readAge(props.event, props.now)
+  const stale = age !== null && age > STALE_READ_MS
+  return (
+    <div className={cn('flex items-center gap-1', stale && 'text-warning')}>
+      <span>
+        {props.event.at.toLocaleTimeString(props.locale, {
+          hour: '2-digit',
+          minute: '2-digit',
+        })}
+      </span>
+      <span>{props.event.name}</span>
+      <span className='text-muted-foreground'>
+        {props.event.occurred ? t('Occurred') : t('Upcoming')}
+      </span>
+      {age !== null && (
+        <span className={cn(stale ? 'font-medium' : 'text-muted-foreground')}>
+          {stale && '⚠ '}
+          {t('Quota read {{time}} ago', {
+            time: formatDurationShort(age),
+          })}
+        </span>
+      )}
+    </div>
+  )
+}
+
 function EventsCell(props: {
   events: ResetEvent[]
   locale?: string
   highlight?: boolean
   label?: string
   muted?: boolean
+  // Today splits the occurred resets from the upcoming ones.
+  split?: boolean
+  now: number
 }) {
+  const occurred = props.events.filter((e) => e.occurred).length
+  const upcoming = props.events.length - occurred
   const count = props.events.length
+  // A cell with a reading older than an hour says so even before the tooltip.
+  const stale = props.events.some(
+    (e) => e.readAt && props.now - e.readAt.getTime() > STALE_READ_MS
+  )
   const cell = (
     <div
       className={cn(
@@ -84,7 +131,15 @@ function EventsCell(props: {
           {props.label}
         </span>
       )}
-      {count > 0 && <span>{count}</span>}
+      {props.split && count > 0 ? (
+        <span className='flex items-center gap-1 text-[10px]'>
+          <span className='text-success'>{occurred}✓</span>
+          <span className='text-primary'>{upcoming}◷</span>
+          {stale && <span className='text-warning'>⚠</span>}
+        </span>
+      ) : (
+        count > 0 && <span>{`${count}${stale ? '⚠' : ''}`}</span>
+      )}
     </div>
   )
   if (count === 0) return cell
@@ -96,13 +151,12 @@ function EventsCell(props: {
       <TooltipContent>
         <div className='space-y-0.5 text-xs'>
           {props.events.map((e) => (
-            <div key={`${e.name}-${e.at.getTime()}`}>
-              {e.at.toLocaleTimeString(props.locale, {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}{' '}
-              {e.name}
-            </div>
+            <EventLine
+              key={`${e.name}-${e.at.getTime()}-${e.occurred}-${e.readAt?.getTime() ?? 0}`}
+              event={e}
+              locale={props.locale}
+              now={props.now}
+            />
           ))}
         </div>
       </TooltipContent>
@@ -110,17 +164,22 @@ function EventsCell(props: {
   )
 }
 
-function WeekView(props: { events: ResetEvent[]; locale?: string }) {
+function WeekView(props: {
+  events: ResetEvent[]
+  locale?: string
+  now: number
+}) {
   const { t } = useTranslation()
   const today = weekdayIndex(new Date())
   const monday = new Date(2024, 0, 1)
-  const days = Array.from({ length: 7 }, (_, i) => ({
-    index: i,
-    label: new Date(monday.getTime() + i * 86_400_000).toLocaleDateString(
-      props.locale,
-      { weekday: 'narrow' }
-    ),
-  }))
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = new Date(monday.getTime() + i * 86_400_000)
+    return {
+      index: i,
+      key: String(date.getTime()),
+      label: date.toLocaleDateString(props.locale, { weekday: 'narrow' }),
+    }
+  })
   const halves = [
     { key: 'am', label: t('AM'), pm: false },
     { key: 'pm', label: t('PM'), pm: true },
@@ -147,15 +206,17 @@ function WeekView(props: { events: ResetEvent[]; locale?: string }) {
         >
           {half.label}
         </div>,
-        ...days.map(({ index: i }) => (
+        ...days.map((d) => (
           <EventsCell
-            key={`${half.key}-${i}`}
+            key={`${half.key}-${d.key}`}
             locale={props.locale}
-            highlight={i === today}
+            highlight={d.index === today}
+            now={props.now}
             events={props.events
               .filter(
                 (e) =>
-                  weekdayIndex(e.at) === i && e.at.getHours() >= 12 === half.pm
+                  weekdayIndex(e.at) === d.index &&
+                  e.at.getHours() >= 12 === half.pm
               )
               .sort((a, b) => a.at.getTime() - b.at.getTime())}
           />
@@ -166,6 +227,7 @@ function WeekView(props: { events: ResetEvent[]; locale?: string }) {
 }
 
 function CalendarView(props: { events: ResetEvent[]; locale?: string }) {
+  const { t } = useTranslation()
   const now = new Date()
   const first = new Date(now.getFullYear(), now.getMonth(), 1)
   const gridStart = new Date(first)
@@ -174,21 +236,10 @@ function CalendarView(props: { events: ResetEvent[]; locale?: string }) {
   const weeks = Math.ceil((weekdayIndex(first) + last.getDate()) / 7)
   const monday = new Date(2024, 0, 1)
 
-  // A 7-day window comes back every 7 days, so each known reset repeats weekly.
-  const occurrences = (day: Date) => {
-    const start = day.getTime()
-    const end = start + 86_400_000
-    return props.events
-      .flatMap((e) => {
-        const shift = Math.floor((start - e.at.getTime()) / WEEK_MS) + 1
-        const at = new Date(e.at.getTime() + shift * WEEK_MS)
-        const prev = new Date(at.getTime() - WEEK_MS)
-        return [prev, at]
-          .filter((d) => d.getTime() >= start && d.getTime() < end)
-          .map((d) => ({ name: e.name, at: d }))
-      })
+  const eventsOn = (day: Date) =>
+    props.events
+      .filter((e) => sameDay(e.at, day))
       .sort((a, b) => a.at.getTime() - b.at.getTime())
-  }
 
   return (
     <div className='space-y-1'>
@@ -222,11 +273,17 @@ function CalendarView(props: { events: ResetEvent[]; locale?: string }) {
               locale={props.locale}
               label={String(day.getDate())}
               highlight={sameDay(day, now)}
-              muted={!inMonth || day < startOfDay(now)}
-              events={inMonth && day >= startOfDay(now) ? occurrences(day) : []}
+              muted={!inMonth}
+              split={sameDay(day, now)}
+              now={now.getTime()}
+              events={inMonth ? eventsOn(day) : []}
             />
           )
         })}
+      </div>
+      <div className='text-muted-foreground flex items-center justify-center gap-2 text-[10px]'>
+        <span className='text-success'>✓ {t('Occurred')}</span>
+        <span className='text-primary'>◷ {t('Upcoming')}</span>
       </div>
     </div>
   )
@@ -240,15 +297,32 @@ export function ResetCalendarCard(props: {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [view, setView] = useState<View>('calendar')
 
-  const events = useMemo(
-    () =>
-      props.accounts.flatMap((a) => {
-        if (!a.resetsAt) return []
-        const at = new Date(a.resetsAt)
-        return Number.isNaN(at.getTime()) ? [] : [{ name: a.name, at }]
-      }),
-    [props.accounts]
-  )
+  const events = useMemo(() => {
+    const parse = (s?: string) => {
+      if (!s) return undefined
+      const d = new Date(s)
+      return Number.isNaN(d.getTime()) ? undefined : d
+    }
+    return props.accounts.flatMap((a) => {
+      const out: ResetEvent[] = []
+      for (const h of a.history ?? []) {
+        const at = parse(h.at)
+        if (!at) continue
+        out.push({ name: a.name, at, occurred: true, readAt: parse(h.readAt) })
+      }
+      const next = parse(a.resetsAt)
+      if (next) {
+        out.push({
+          name: a.name,
+          at: next,
+          occurred: false,
+          readAt: parse(a.readAt),
+        })
+      }
+      return out
+    })
+  }, [props.accounts])
+  const now = Date.now()
 
   return (
     <div className='bg-card rounded-xl border p-3 sm:p-4'>
@@ -273,7 +347,7 @@ export function ResetCalendarCard(props: {
         <CalendarView events={events} locale={locale} />
       )}
       {!props.loading && view === 'week' && (
-        <WeekView events={events} locale={locale} />
+        <WeekView events={events} locale={locale} now={now} />
       )}
     </div>
   )

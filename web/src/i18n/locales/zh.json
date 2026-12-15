@@ -7860,6 +7860,8 @@
     "{{usable}}/{{total}} accounts usable": "{{usable}}/{{total}} 个号可用",
     "No account can take requests now": "现在没有任何账号能接请求",
     "The first one is back in {{time}}": "最早的一个 {{time}} 后恢复",
-    "Usable accounts": "可用账号"
+    "Usable accounts": "可用账号",
+    "Occurred": "已发生",
+    "Upcoming": "待重置"
   }
 }

@@ -224,6 +224,11 @@ export interface ChannelAccountQuotaWindow {
   unlimited?: boolean
 }
 
+export interface ChannelAccountWeeklyReset {
+  at: string
+  read_at: string
+}
+
 export interface ChannelAccountUsageAccount {
   provider: string
   account: string
@@ -231,6 +236,7 @@ export interface ChannelAccountUsageAccount {
   cap_percent?: number
   read_at?: string
   windows: ChannelAccountQuotaWindow[]
+  weekly_resets?: ChannelAccountWeeklyReset[]
   calls: number
   errors: number
 }
