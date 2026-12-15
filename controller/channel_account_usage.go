@@ -21,7 +21,21 @@ import (
 const (
 	channelAccountUsageRequestTimeout = 30 * time.Second
 	channelAccountUsageHTTPTimeout    = 10 * time.Second
+	// channelAccountHistoryDays covers the current 7-day window plus a day of
+	// slack, so every account's latest weekly reset is in the history read.
+	channelAccountHistoryDays = 8
+	// channelAccountHistorySlack is magpie's tolerance for a deadline that
+	// moves with the reading (quotaHistSlack in quota_history.go).
+	channelAccountHistorySlack = 5 * time.Minute
 )
+
+// ChannelAccountWeeklyReset is one moment a 7-day window started again, as
+// magpie's /v1/magpie/quotas/history tells it. At is the reset moment; ReadAt
+// is when the reading that showed it was taken.
+type ChannelAccountWeeklyReset struct {
+	At     string `json:"at"`
+	ReadAt string `json:"read_at"`
+}
 
 // ChannelAccountQuotaWindow is one allowance window of an account, as
 // magpie's /v1/magpie/quotas tells it: used and remaining are percents.
@@ -47,6 +61,9 @@ type ChannelAccountUsageAccount struct {
 	Calls   int64                       `json:"calls"`
 	Errors  int64                       `json:"errors"`
 	Windows []ChannelAccountQuotaWindow `json:"windows"`
+	// WeeklyResets are the 7-day window's restarts seen in magpie's history,
+	// oldest first. The next reset stays on the window's resets_at.
+	WeeklyResets []ChannelAccountWeeklyReset `json:"weekly_resets,omitempty"`
 }
 
 // ChannelAccountUsageProviderGroup groups a channel's accounts by provider.
@@ -87,6 +104,85 @@ type magpieQuotasResponse struct {
 			Unlimited bool    `json:"unlimited"`
 		} `json:"windows"`
 	} `json:"data"`
+}
+
+type magpieQuotaHistoryResponse struct {
+	Data []struct {
+		Provider string `json:"provider"`
+		User     string `json:"user"`
+		Lines    []struct {
+			Name   string                 `json:"name"`
+			Points []magpieQuotaHistPoint `json:"points"`
+		} `json:"lines"`
+	} `json:"data"`
+}
+
+// magpieQuotaHistPoint is one reading of a window in magpie's history. Left is
+// the remaining percent; Start and ResetsAt may be absent.
+type magpieQuotaHistPoint struct {
+	At       string  `json:"at"`
+	Left     float64 `json:"left"`
+	Start    string  `json:"start"`
+	ResetsAt string  `json:"resetsAt"`
+}
+
+func parseHistTime(s string) (time.Time, bool) {
+	t, err := time.Parse(time.RFC3339, s)
+	return t, err == nil
+}
+
+// histPointStartsNewCycle says whether b, read after a, belongs to a window
+// that started again. It mirrors newCycle in magpie's quota_history.go.
+func histPointStartsNewCycle(a, b magpieQuotaHistPoint) bool {
+	aReset, aOK := parseHistTime(a.ResetsAt)
+	bReset, bOK := parseHistTime(b.ResetsAt)
+	bAt, bAtOK := parseHistTime(b.At)
+	if !aOK && !bOK {
+		return b.Left > a.Left+5
+	}
+	if !aOK || !bOK || !bAtOK {
+		return true
+	}
+	if !aReset.After(bAt) {
+		return true
+	}
+	moved := bReset.Sub(aReset)
+	aAt, aAtOK := parseHistTime(a.At)
+	if !aAtOK {
+		return true
+	}
+	rolling := moved > 0 && (moved-bAt.Sub(aAt)).Abs() <= channelAccountHistorySlack
+	if !rolling && moved.Abs() <= channelAccountHistorySlack && b.Left > a.Left+5 {
+		return true
+	}
+	return moved > bAt.Sub(aAt)+channelAccountHistorySlack || moved < -channelAccountHistorySlack
+}
+
+// weeklyResetEvents lists the 7-day window's restarts in an account's points.
+// The moment is the previous reading's deadline when that deadline had already
+// passed, because that is when the reset happened. A refill that leaves the
+// deadline ahead of the reading is dated by the reading that saw it.
+func weeklyResetEvents(points []magpieQuotaHistPoint) []ChannelAccountWeeklyReset {
+	var out []ChannelAccountWeeklyReset
+	for i := 1; i < len(points); i++ {
+		a, b := points[i-1], points[i]
+		if !histPointStartsNewCycle(a, b) {
+			continue
+		}
+		bAt, ok := parseHistTime(b.At)
+		if !ok {
+			continue
+		}
+		at := b.At
+		if prevReset, ok := parseHistTime(a.ResetsAt); ok && !prevReset.After(bAt) {
+			at = a.ResetsAt
+		}
+		if len(out) > 0 && out[len(out)-1].At == at {
+			continue
+		}
+		out = append(out, ChannelAccountWeeklyReset{At: at, ReadAt: b.At})
+	}
+	return out
 }
 
 func getMagpieJSON(ctx context.Context, client *http.Client, instance setting.MagpieChannelInstance, path string, out any) error {
@@ -161,6 +257,20 @@ func fetchChannelAccountUsage(ctx context.Context, client *http.Client, instance
 		}
 	}
 
+	// History is optional too: without it the calendar loses past resets.
+	var history magpieQuotaHistoryResponse
+	_ = getMagpieJSON(ctx, client, instance, fmt.Sprintf("/v1/magpie/quotas/history?days=%d", channelAccountHistoryDays), &history)
+	weeklyResets := make(map[accountKey][]ChannelAccountWeeklyReset)
+	for _, h := range history.Data {
+		k := accountKey{h.Provider, strings.ToLower(h.User)}
+		for _, line := range h.Lines {
+			if line.Name != "7 days" {
+				continue
+			}
+			weeklyResets[k] = append(weeklyResets[k], weeklyResetEvents(line.Points)...)
+		}
+	}
+
 	byProvider := make(map[string][]ChannelAccountUsageAccount)
 	var providerOrder []string
 	for _, k := range order {
@@ -168,6 +278,7 @@ func fetchChannelAccountUsage(ctx context.Context, client *http.Client, instance
 			providerOrder = append(providerOrder, k.provider)
 		}
 		r := *rows[k]
+		r.WeeklyResets = weeklyResets[accountKey{k.provider, strings.ToLower(k.account)}]
 		address, _, _ := strings.Cut(r.Account, " ")
 		user, _, _ := strings.Cut(address, "@")
 		r.CapPercent = instance.AccountCaps[user]

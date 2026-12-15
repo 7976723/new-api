@@ -169,6 +169,66 @@ func TestFetchChannelAccountUsage_ReportsSubstitutedPeriodAsError(t *testing.T) 
 	assert.Empty(t, result.Providers)
 }
 
+func TestFetchChannelAccountUsage_AddsWeeklyResetsFromHistory(t *testing.T) {
+	var historyDays string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/magpie/usage":
+			_, _ = w.Write([]byte(`{"period": "last:168h", "accounts": [{"provider": "claude", "account": "a@example.com", "calls": 1}]}`))
+		case "/v1/magpie/quotas":
+			_, _ = w.Write([]byte(`{"data": [{"provider": "claude", "kind": "subscription", "plan": "max", "user": "a@example.com",
+				"windows": [{"name": "7 days", "used": 15, "remaining": 85, "resetsAt": "2026-12-22T16:00:00Z"}]}]}`))
+		case "/v1/magpie/quotas/history":
+			historyDays = r.URL.Query().Get("days")
+			_, _ = w.Write([]byte(`{"object": "list", "data": [{"provider": "claude", "user": "a@example.com", "lines": [
+				{"name": "7 days", "points": [
+					{"at": "2026-12-15T15:58:41Z", "left": 15, "start": "2026-12-08T16:00:00Z", "resetsAt": "2026-12-15T16:00:00Z"},
+					{"at": "2026-12-15T16:19:43Z", "left": 100, "start": "2026-12-15T16:00:00Z", "resetsAt": "2026-12-22T16:00:00Z"},
+					{"at": "2026-12-15T16:24:44Z", "left": 100, "start": "2026-12-15T16:00:00Z", "resetsAt": "2026-12-22T16:00:00Z"}
+				]},
+				{"name": "7 days · Fable", "points": [
+					{"at": "2026-12-15T15:58:41Z", "left": 20, "resetsAt": "2026-12-15T16:00:00Z"},
+					{"at": "2026-12-15T16:19:43Z", "left": 100, "resetsAt": "2026-12-22T16:00:00Z"}
+				]}
+			]}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	result := fetchChannelAccountUsage(context.Background(), &http.Client{}, setting.MagpieChannelInstance{Name: "m", BaseURL: srv.URL}, "last:168h")
+
+	require.Empty(t, result.Error)
+	assert.Equal(t, "8", historyDays)
+	require.Len(t, result.Providers, 1)
+	require.Len(t, result.Providers[0].Accounts, 1)
+	account := result.Providers[0].Accounts[0]
+	require.Len(t, account.WeeklyResets, 1)
+	assert.Equal(t, "2026-12-15T16:00:00Z", account.WeeklyResets[0].At)
+	assert.Equal(t, "2026-12-15T16:19:43Z", account.WeeklyResets[0].ReadAt)
+}
+
+func TestWeeklyResetEvents_IgnoresARollingDeadline(t *testing.T) {
+	points := []magpieQuotaHistPoint{
+		{At: "2026-12-15T10:00:00Z", Left: 40, ResetsAt: "2026-12-15T17:00:00Z"},
+		{At: "2026-12-15T10:05:00Z", Left: 40, ResetsAt: "2026-12-15T17:05:00Z"},
+	}
+	assert.Empty(t, weeklyResetEvents(points))
+}
+
+func TestWeeklyResetEvents_DatesARefillBeforeItsDeadlineByItsReading(t *testing.T) {
+	points := []magpieQuotaHistPoint{
+		{At: "2026-12-13T12:15:00Z", Left: 5, Start: "2026-12-08T16:00:00Z", ResetsAt: "2026-12-15T16:00:00Z"},
+		{At: "2026-12-13T12:21:00Z", Left: 100, Start: "2026-12-13T12:15:00Z", ResetsAt: "2026-12-15T16:00:00Z"},
+	}
+	events := weeklyResetEvents(points)
+	require.Len(t, events, 1)
+	assert.Equal(t, "2026-12-13T12:21:00Z", events[0].At)
+	assert.Equal(t, "2026-12-13T12:21:00Z", events[0].ReadAt)
+}
+
 func TestMaskAccount(t *testing.T) {
 	cases := []struct{ account, plan, want string }{
 		{"MY1234511@example.org", "", "MY***11@example.org"},

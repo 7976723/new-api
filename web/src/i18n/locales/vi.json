@@ -7860,6 +7860,8 @@
     "{{usable}}/{{total}} accounts usable": "{{usable}}/{{total}} accounts usable",
     "No account can take requests now": "No account can take requests now",
     "The first one is back in {{time}}": "The first one is back in {{time}}",
-    "Usable accounts": "Usable accounts"
+    "Usable accounts": "Usable accounts",
+    "Occurred": "Occurred",
+    "Upcoming": "Upcoming"
   }
 }

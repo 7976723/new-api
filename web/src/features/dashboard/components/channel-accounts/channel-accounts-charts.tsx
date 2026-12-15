@@ -800,6 +800,11 @@ export function ChannelAccountsCharts(props: ChannelAccountsChartsProps) {
           accounts={rows.map((r) => ({
             name: r.displayName,
             resetsAt: r.weekly?.resets_at,
+            readAt: r.read_at,
+            history: r.weekly_resets?.map((x) => ({
+              at: x.at,
+              readAt: x.read_at,
+            })),
           }))}
           loading={isLoading}
         />
