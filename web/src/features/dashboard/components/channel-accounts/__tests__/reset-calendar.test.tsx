@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ResetCalendarCard, type ResetCalendarAccount } from '../reset-calendar'
@@ -89,5 +89,39 @@ describe('ResetCalendarCard', () => {
     render(<ResetCalendarCard accounts={[{ name: 'a***a@x.test' }]} />)
 
     expect(within(cell(16)).queryByText(/^1$/)).not.toBeInTheDocument()
+  })
+
+  it('counts only this natural week in the By weekday view', () => {
+    // Three resets last Sunday (12-13), one upcoming this Sunday (12-20),
+    // and one upcoming next Monday (12-21). The test clock is Wed 12-16.
+    const accounts: ResetCalendarAccount[] = [
+      {
+        name: 'a***a@x.test',
+        history: [{ at: dec(13, 20, 21), readAt: dec(16, 11, 30) }],
+      },
+      {
+        name: 'b***b@x.test',
+        history: [{ at: dec(13, 22, 52), readAt: dec(16, 11, 31) }],
+      },
+      {
+        name: 'c***c@x.test',
+        history: [{ at: dec(13, 23), readAt: dec(16, 11, 32) }],
+        resetsAt: dec(20, 23),
+        readAt: dec(16, 11, 33),
+      },
+      {
+        name: 'd***d@x.test',
+        resetsAt: dec(21, 9),
+        readAt: dec(16, 11, 34),
+      },
+    ]
+
+    render(<ResetCalendarCard accounts={accounts} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'By weekday' }))
+
+    // Sunday afternoon shows only the 12-20 reset; last Sunday's three and
+    // next Monday's one fall outside Monday 12-14 through Sunday 12-20.
+    expect(screen.queryByText('4')).not.toBeInTheDocument()
+    expect(screen.getAllByText('1')).toHaveLength(1)
   })
 })

@@ -170,7 +170,22 @@ function WeekView(props: {
   now: number
 }) {
   const { t } = useTranslation()
-  const today = weekdayIndex(new Date())
+  const now = new Date(props.now)
+  const today = weekdayIndex(now)
+  // The view shows the current natural week, Monday 00:00 through next Monday 00:00.
+  const weekStart = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - today
+  )
+  const weekEnd = new Date(
+    weekStart.getFullYear(),
+    weekStart.getMonth(),
+    weekStart.getDate() + 7
+  )
+  const weekEvents = props.events.filter(
+    (e) => e.at >= weekStart && e.at < weekEnd
+  )
   const monday = new Date(2024, 0, 1)
   const days = Array.from({ length: 7 }, (_, i) => {
     const date = new Date(monday.getTime() + i * 86_400_000)
@@ -212,7 +227,7 @@ function WeekView(props: {
             locale={props.locale}
             highlight={d.index === today}
             now={props.now}
-            events={props.events
+            events={weekEvents
               .filter(
                 (e) =>
                   weekdayIndex(e.at) === d.index &&
