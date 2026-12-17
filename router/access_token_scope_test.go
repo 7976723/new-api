@@ -238,3 +238,37 @@ func TestAccessTokenVerificationScopesAreAllListed(t *testing.T) {
 		assert.True(t, listed, "verification scope %s has no access token rule", scope)
 	}
 }
+
+func TestChannelAccountsRouteHonorsAccessTokenScope(t *testing.T) {
+	setupRelayRouterTestDB(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}))
+	engine := gin.New()
+	SetApiRouter(engine)
+	for _, tc := range []struct {
+		name, scope string
+		wantCode    int
+		wantErrCode string
+	}{
+		{"profile scope denied", "profile:read", http.StatusForbidden, "ACCESS_TOKEN_SCOPE_DENIED"},
+		{"log read allowed", "log:read", http.StatusOK, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := model.User{Username: tc.name, AffCode: tc.name, Role: common.RoleCommonUser, Group: "default", Status: common.UserStatusEnabled}
+			require.NoError(t, model.DB.Create(&user).Error)
+			suffix, err := common.GenerateRandomCharsKey(43)
+			require.NoError(t, err)
+			raw := model.AccessTokenPrefix + suffix
+			token := model.UserAccessToken{Name: tc.name, TokenHash: model.AccessTokenFingerprint(raw), TokenHint: model.AccessTokenHint(raw)}
+			require.NoError(t, token.SetScopes([]string{tc.scope}))
+			require.NoError(t, model.CreateUserAccessToken(user.Id, &token, service.AccessTokenMaxPerUser))
+			req := httptest.NewRequest(http.MethodGet, "/api/data/channel-accounts?period=7d", nil)
+			req.Header.Set("Authorization", "Bearer "+raw)
+			recorder := httptest.NewRecorder()
+			engine.ServeHTTP(recorder, req)
+			assert.Equal(t, tc.wantCode, recorder.Code)
+			if tc.wantErrCode != "" {
+				assert.Contains(t, recorder.Body.String(), tc.wantErrCode)
+			}
+		})
+	}
+}
